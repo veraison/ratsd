@@ -21,7 +21,7 @@ paths:
               schema:
                 type: string
           content:
-            application/vnd.veraison.discovery+json:
+            application/vnd.veraison.ratsd.discovery+json:
               schema:
                 $ref: '#/components/schemas/Discovery'
         '500':

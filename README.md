@@ -122,10 +122,10 @@ sub-attesters whose nonces were adjusted. Unsupported values, empty strings,
 ## Discover capabilities
 
 Use `GET /.well-known/veraison/ratsd` to retrieve the daemon's capabilities in
-one request. The response uses `application/vnd.veraison.discovery+json` and
-includes the build version, service state, challenge-response endpoint,
-supported response media types, nonce adjustment functions, and available
-sub-attesters with their options.
+one request. The response uses
+`application/vnd.veraison.ratsd.discovery+json` and includes the build version,
+service state, challenge-response endpoint, supported response media types,
+nonce adjustment functions, and available sub-attesters with their options.
 
 ```console
 $ curl http://localhost:8895/.well-known/veraison/ratsd

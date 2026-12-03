@@ -32,7 +32,7 @@ const (
 	legacyCharesResponseMediaType    string = `application/eat-ucs+json; eat_profile="tag:github.com,2024:veraison/ratsd"`
 	v2CharesResponseMediaType        string = `application/cmw+cbor; cmwct="tag:github.com,2026:veraison/ratsd/v2"`
 	legacyCMWCollectionType          string = "tag:github.com,2025:veraison/ratsd/cmw"
-	discoveryMediaType               string = "application/vnd.veraison.discovery+json"
+	discoveryMediaType               string = "application/vnd.veraison.ratsd.discovery+json"
 	discoveryCacheMaxAge                    = 60 * time.Second
 )
 

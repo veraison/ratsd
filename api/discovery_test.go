@@ -55,7 +55,7 @@ func TestRatsdDiscovery(test *testing.T) {
 				handler.ServeHTTP(response, request)
 
 				require.Equal(test, http.StatusOK, response.Code)
-				assert.Equal(test, "application/vnd.veraison.discovery+json", response.Header().Get("Content-Type"))
+				assert.Equal(test, "application/vnd.veraison.ratsd.discovery+json", response.Header().Get("Content-Type"))
 				assert.Equal(test, "max-age=60", response.Header().Get("Cache-Control"))
 				expires, err := http.ParseTime(response.Header().Get("Expires"))
 				require.NoError(test, err)
