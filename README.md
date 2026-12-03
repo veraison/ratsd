@@ -11,7 +11,8 @@ The binary ratsd is built by using make using the following steps:
 RATSD uses the standalone [ratsd-token](https://github.com/veraison/ratsd-token)
 modules for legacy JSON and v2 CBOR/COSE attestation tokens, plus TSM reports and
 NVIDIA GPU evidence formats. Both module versions are pinned in `go.mod` and
-downloaded by Go during the build.
+downloaded by Go during the build. The CDDL schemas and associated token examples
+are maintained in the [ratsd-token documentation directory](https://github.com/veraison/ratsd-token/tree/main/docs).
 
 ## (Optional) Regenerate ratsd core code from OpenAPI spec
 Regenerate the generated ratsd core code after changing the OpenAPI spec with:
