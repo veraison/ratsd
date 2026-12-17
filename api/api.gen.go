@@ -106,6 +106,21 @@ func (e ChaResRequestNonceAdjustFunction) Valid() bool {
 	}
 }
 
+// Defines values for DiscoveryServiceState.
+const (
+	READY DiscoveryServiceState = "READY"
+)
+
+// Valid indicates whether the value is a known member of the DiscoveryServiceState enum.
+func (e DiscoveryServiceState) Valid() bool {
+	switch e {
+	case READY:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for EATEatProfile.
 const (
 	TagGithubCom2024Veraisonratsd EATEatProfile = "tag:github.com,2024:veraison/ratsd"
@@ -236,6 +251,30 @@ type ChaResRequest struct {
 // ChaResRequestNonceAdjustFunction Function used when an attester's required nonce size differs from the input nonce size. Matching-size nonces are passed through unchanged.
 type ChaResRequestNonceAdjustFunction string
 
+// Discovery defines model for Discovery.
+type Discovery struct {
+	// ApiEndpoints API operation names mapped to paths relative to the origin.
+	ApiEndpoints map[string]string `json:"api-endpoints"`
+
+	// MediaTypes Supported response media types for POST /ratsd/chares, including profile parameters.
+	MediaTypes []string `json:"media-types"`
+
+	// NonceAdjustFunctions Values accepted by the nonce-adjust-function request field, independent of the available sub-attesters.
+	NonceAdjustFunctions []string `json:"nonce-adjust-functions"`
+
+	// ServiceState The daemon is ready to serve requests; this does not guarantee that individual attesters can collect evidence.
+	ServiceState DiscoveryServiceState `json:"service-state"`
+
+	// Subattesters Available sub-attesters and their request options; empty when none are loaded.
+	Subattesters []SubAttester `json:"subattesters"`
+
+	// Version Daemon build version.
+	Version string `json:"version"`
+}
+
+// DiscoveryServiceState The daemon is ready to serve requests; this does not guarantee that individual attesters can collect evidence.
+type DiscoveryServiceState string
+
 // EAT defines model for EAT.
 type EAT struct {
 	EatProfile  EATEatProfile `json:"eat_profile"`
@@ -253,6 +292,15 @@ type Option struct {
 
 // OptionDataType defines model for Option.DataType.
 type OptionDataType string
+
+// ProblemDetails defines model for ProblemDetails.
+type ProblemDetails struct {
+	Detail   *string `json:"detail,omitempty"`
+	Instance *string `json:"instance,omitempty"`
+	Status   *int    `json:"status,omitempty"`
+	Title    *string `json:"title,omitempty"`
+	Type     *string `json:"type,omitempty"`
+}
 
 // SubAttester defines model for SubAttester.
 type SubAttester struct {
@@ -391,6 +439,9 @@ func (a ChaResRequest) MarshalJSON() ([]byte, error) {
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 
+	// (GET /.well-known/veraison/ratsd)
+	RatsdDiscovery(w http.ResponseWriter, r *http.Request)
+
 	// (POST /ratsd/chares)
 	RatsdChares(w http.ResponseWriter, r *http.Request, params RatsdCharesParams)
 
@@ -409,6 +460,20 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// RatsdDiscovery operation middleware
+func (siw *ServerInterfaceWrapper) RatsdDiscovery(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RatsdDiscovery(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // RatsdChares operation middleware
 func (siw *ServerInterfaceWrapper) RatsdChares(w http.ResponseWriter, r *http.Request) {
@@ -605,6 +670,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/.well-known/veraison/ratsd", wrapper.RatsdDiscovery)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/ratsd/chares", wrapper.RatsdChares)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/ratsd/nonce-adjust-functions", wrapper.RatsdNonceAdjustFunctions)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/ratsd/subattesters", wrapper.RatsdSubattesters)
@@ -617,27 +683,36 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
+	"97Z/6G8XJt0eI5Xy+wf6lxFS+Pt/AAAA//8=",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,
