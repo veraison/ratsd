@@ -18,13 +18,14 @@ var (
 )
 
 type cfg struct {
-	ListenAddr   string `mapstructure:"listen-addr" valid:"dialstring"`
-	Protocol     string `mapstructure:"protocol" valid:"in(http|https)"`
-	Cert         string `mapstructure:"cert" config:"zerodefault"`
-	CertKey      string `mapstructure:"cert-key" config:"zerodefault"`
-	PluginDir    string `mapstructure:"plugin-dir" config:"zerodefault"`
-	ListOptions  string `mapstructure:"list-options" valid:"in(all|selected)"`
-	SecureLoader bool   `mapstructure:"secure-loader" config:"zerodefault"`
+	ListenAddr                string `mapstructure:"listen-addr" valid:"dialstring"`
+	Protocol                  string `mapstructure:"protocol" valid:"in(http|https)"`
+	Cert                      string `mapstructure:"cert" config:"zerodefault"`
+	CertKey                   string `mapstructure:"cert-key" config:"zerodefault"`
+	TLSAllowClassicalFallback bool   `mapstructure:"tls-allow-classical-fallback" config:"zerodefault"`
+	PluginDir                 string `mapstructure:"plugin-dir" config:"zerodefault"`
+	ListOptions               string `mapstructure:"list-options" valid:"in(all|selected)"`
+	SecureLoader              bool   `mapstructure:"secure-loader" config:"zerodefault"`
 }
 
 func (o cfg) Validate() error {
@@ -111,16 +112,18 @@ func main() {
 	log.Info("Loaded sub-attesters:", pluginManager.GetPluginList())
 
 	svr := api.NewServer(log.Named("api"), pluginManager, cfg.ListOptions)
-
-	s := &http.Server{
-		Handler: newRouter(svr, authorizer),
-		Addr:    cfg.ListenAddr,
-	}
+	router := newRouter(svr, authorizer)
 
 	if cfg.Protocol == "https" {
+		s := newTLSServer(cfg.ListenAddr, router, cfg.TLSAllowClassicalFallback)
 		log.Infow("initializing ratsd HTTPS service", "address", cfg.ListenAddr)
 		log.Fatal(s.ListenAndServeTLS(cfg.Cert, cfg.CertKey))
 	} else {
+		s := &http.Server{
+			Handler:           router,
+			Addr:              cfg.ListenAddr,
+			ReadHeaderTimeout: defaultReadHeaderTimeout,
+		}
 		log.Infow("initializing ratsd HTTP service", "address", cfg.ListenAddr)
 		log.Fatal(s.ListenAndServe())
 	}

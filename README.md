@@ -77,6 +77,7 @@ working HTTP example. Available settings within `ratsd` are:
 | `protocol` | `https` | `http` or `https`. |
 | `cert` | Empty | TLS certificate file; required for HTTPS. |
 | `cert-key` | Empty | TLS private key file; required for HTTPS. |
+| `tls-allow-classical-fallback` | `false` | When `protocol` is `https`, defaults to TLS 1.3 with RFC 10024 hybrid ML-KEM key exchange only. Set to `true` to allow classical ECDHE and TLS 1.2 fallback for legacy clients. |
 | `plugin-dir` | Must be supplied | Directory containing the attester `.plugin` executables. |
 | `list-options` | Must be supplied | `all` allows requests without attester selection; `selected` requires it. |
 | `secure-loader` | `false` | Verify plugin SHA-256 checksums before loading them. |
