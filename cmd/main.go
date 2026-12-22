@@ -4,6 +4,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/veraison/ratsd/api"
@@ -18,18 +19,24 @@ var (
 )
 
 type cfg struct {
-	ListenAddr   string `mapstructure:"listen-addr" valid:"dialstring"`
-	Protocol     string `mapstructure:"protocol" valid:"in(http|https)"`
-	Cert         string `mapstructure:"cert" config:"zerodefault"`
-	CertKey      string `mapstructure:"cert-key" config:"zerodefault"`
-	PluginDir    string `mapstructure:"plugin-dir" config:"zerodefault"`
-	ListOptions  string `mapstructure:"list-options" valid:"in(all|selected)"`
-	SecureLoader bool   `mapstructure:"secure-loader" config:"zerodefault"`
+	ListenAddr                string   `mapstructure:"listen-addr" valid:"dialstring"`
+	Protocol                  string   `mapstructure:"protocol" valid:"in(http|https)"`
+	Cert                      string   `mapstructure:"cert" config:"zerodefault"`
+	CertKey                   string   `mapstructure:"cert-key" config:"zerodefault"`
+	TLSAllowClassicalFallback bool     `mapstructure:"tls-allow-classical-fallback" config:"zerodefault"`
+	TLSCurvePreferences       []string `mapstructure:"tls-curve-preferences" config:"zerodefault"`
+	PluginDir                 string   `mapstructure:"plugin-dir" config:"zerodefault"`
+	ListOptions               string   `mapstructure:"list-options" valid:"in(all|selected)"`
+	SecureLoader              bool     `mapstructure:"secure-loader" config:"zerodefault"`
 }
 
 func (o cfg) Validate() error {
 	if o.Protocol == "https" && (o.Cert == "" || o.CertKey == "") {
 		return errors.New(`both cert and cert-key must be specified when protocol is "https"`)
+	}
+
+	if _, err := parseCurvePreferences(o.TLSCurvePreferences); err != nil {
+		return fmt.Errorf("could not parse tls-curve-preferences: %w", err)
 	}
 
 	return nil
@@ -86,6 +93,11 @@ func main() {
 		log.Fatalf("Could not load config: %v", err)
 	}
 
+	curvePreferences, err := parseCurvePreferences(cfg.TLSCurvePreferences)
+	if err != nil {
+		log.Fatalf("Could not parse tls-curve-preferences: %v", err)
+	}
+
 	// Load sub-attesters from the path specified in config.yaml
 	pluginLoader, err := plugin.CreateGoPluginLoader(cfg.PluginDir, log.Named("plugin"))
 	if err != nil {
@@ -111,16 +123,18 @@ func main() {
 	log.Info("Loaded sub-attesters:", pluginManager.GetPluginList())
 
 	svr := api.NewServer(log.Named("api"), pluginManager, cfg.ListOptions)
-
-	s := &http.Server{
-		Handler: newRouter(svr, authorizer),
-		Addr:    cfg.ListenAddr,
-	}
+	router := newRouter(svr, authorizer)
 
 	if cfg.Protocol == "https" {
+		s := newTLSServer(cfg.ListenAddr, router, cfg.TLSAllowClassicalFallback, curvePreferences)
 		log.Infow("initializing ratsd HTTPS service", "address", cfg.ListenAddr)
 		log.Fatal(s.ListenAndServeTLS(cfg.Cert, cfg.CertKey))
 	} else {
+		s := &http.Server{
+			Handler:           router,
+			Addr:              cfg.ListenAddr,
+			ReadHeaderTimeout: defaultReadHeaderTimeout,
+		}
 		log.Infow("initializing ratsd HTTP service", "address", cfg.ListenAddr)
 		log.Fatal(s.ListenAndServe())
 	}
