@@ -84,7 +84,7 @@ func TestNewTLSServer_DefaultEnforcesHybridTLS13(t *testing.T) {
 
 	httpSrv := newTLSServer("127.0.0.1:0", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
-	}), false)
+	}), false, nil)
 	httpSrv.TLSConfig.Certificates = []tls.Certificate{cert}
 
 	ts := httptest.NewUnstartedServer(httpSrv.Handler)
@@ -159,7 +159,7 @@ func TestNewTLSServer_AllowClassicalFallback(t *testing.T) {
 
 	httpSrv := newTLSServer("127.0.0.1:0", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
-	}), true)
+	}), true, nil)
 	httpSrv.TLSConfig.Certificates = []tls.Certificate{cert}
 
 	ts := httptest.NewUnstartedServer(httpSrv.Handler)
@@ -200,6 +200,94 @@ func TestNewTLSServer_AllowClassicalFallback(t *testing.T) {
 	assert.Equal(t, tls.CurveP384, resp.TLS.CurveID)
 }
 
+func TestParseCurvePreferences(t *testing.T) {
+	curves, err := parseCurvePreferences(nil)
+	require.NoError(t, err)
+	assert.Nil(t, curves)
+
+	curves, err = parseCurvePreferences([]string{
+		"SecP384r1MLKEM1024",
+		"secp384r1",
+		"P-384",
+		"MLKEM1024",
+		"X25519MLKEM768",
+		"SecP256r1MLKEM768",
+		"P-521",
+		"P-256",
+		"X25519",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []tls.CurveID{
+		tls.SecP384r1MLKEM1024,
+		tls.CurveP384,
+		tls.MLKEM1024,
+		tls.X25519MLKEM768,
+		tls.SecP256r1MLKEM768,
+		tls.CurveP521,
+		tls.CurveP256,
+		tls.X25519,
+	}, curves)
+
+	_, err = parseCurvePreferences([]string{"SecP384r1MLKEM1024", "invalid-curve"})
+	require.ErrorContains(t, err, "unsupported TLS curve")
+}
+
+func TestNewTLSServer_CustomCurvePreferences_CNSA20(t *testing.T) {
+	cert, pool := generateTestServerCert(t)
+
+	httpSrv := newTLSServer("127.0.0.1:0", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}), false, []tls.CurveID{tls.SecP384r1MLKEM1024})
+	httpSrv.TLSConfig.Certificates = []tls.Certificate{cert}
+
+	ts := httptest.NewUnstartedServer(httpSrv.Handler)
+	ts.TLS = httpSrv.TLSConfig
+	ts.StartTLS()
+	defer ts.Close()
+
+	// Multi-hybrid client negotiates SecP384r1MLKEM1024 instead of X25519MLKEM768.
+	multiHybridClient := &http.Client{
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{
+				RootCAs:          pool,
+				MinVersion:       tls.VersionTLS12,
+				CurvePreferences: fallbackServerCurvePreferences(),
+			},
+		},
+	}
+	resp, err := multiHybridClient.Get(ts.URL)
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	require.NotNil(t, resp.TLS)
+	assert.Equal(t, uint16(tls.VersionTLS13), resp.TLS.Version)
+	assert.Equal(t, tls.SecP384r1MLKEM1024, resp.TLS.CurveID)
+
+	// X25519MLKEM768-only client is rejected by the CNSA 2.0-pinned server.
+	x25519HybridClient := &http.Client{
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{
+				RootCAs:          pool,
+				MinVersion:       tls.VersionTLS13,
+				CurvePreferences: []tls.CurveID{tls.X25519MLKEM768},
+			},
+		},
+	}
+	_, err = x25519HybridClient.Get(ts.URL)
+	require.Error(t, err)
+}
+
+func TestNewServerTLSConfig_CustomCurveMinVersion(t *testing.T) {
+	pqOnly := newServerTLSConfig(true, []tls.CurveID{tls.MLKEM1024})
+	assert.Equal(t, uint16(tls.VersionTLS13), pqOnly.MinVersion)
+	assert.Equal(t, []tls.CurveID{tls.MLKEM1024}, pqOnly.CurvePreferences)
+
+	cnsaTLS13 := newServerTLSConfig(false, []tls.CurveID{tls.SecP384r1MLKEM1024, tls.CurveP384})
+	assert.Equal(t, uint16(tls.VersionTLS13), cnsaTLS13.MinVersion)
+
+	cnsaFallback := newServerTLSConfig(true, []tls.CurveID{tls.SecP384r1MLKEM1024, tls.CurveP384})
+	assert.Equal(t, uint16(tls.VersionTLS12), cnsaFallback.MinVersion)
+}
+
 func TestConfig_TLSAllowClassicalFallback(t *testing.T) {
 	base := func() *viper.Viper {
 		v := viper.New()
@@ -211,10 +299,22 @@ func TestConfig_TLSAllowClassicalFallback(t *testing.T) {
 	cDefault := cfg{ListenAddr: DefaultListenAddr, Protocol: "https"}
 	require.NoError(t, config.NewLoader(&cDefault).LoadFromViper(base()))
 	assert.False(t, cDefault.TLSAllowClassicalFallback)
+	assert.Empty(t, cDefault.TLSCurvePreferences)
 
 	vFallback := base()
 	vFallback.Set("tls-allow-classical-fallback", true)
 	cFallback := cfg{ListenAddr: DefaultListenAddr, Protocol: "https"}
 	require.NoError(t, config.NewLoader(&cFallback).LoadFromViper(vFallback))
 	assert.True(t, cFallback.TLSAllowClassicalFallback)
+
+	vCNSA := base()
+	vCNSA.Set("tls-curve-preferences", []string{"SecP384r1MLKEM1024", "CurveP384"})
+	cCNSA := cfg{ListenAddr: DefaultListenAddr, Protocol: "https"}
+	require.NoError(t, config.NewLoader(&cCNSA).LoadFromViper(vCNSA))
+	assert.Equal(t, []string{"SecP384r1MLKEM1024", "CurveP384"}, cCNSA.TLSCurvePreferences)
+
+	vInvalid := base()
+	vInvalid.Set("tls-curve-preferences", []string{"not-a-curve"})
+	cInvalid := cfg{ListenAddr: DefaultListenAddr, Protocol: "https"}
+	require.ErrorContains(t, config.NewLoader(&cInvalid).LoadFromViper(vInvalid), "could not parse tls-curve-preferences")
 }
